@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, Download, ExternalLink, FileJson, KeyRound, Plug
 import { api, type Meta, type ToolDoc } from "../lib/api.ts";
 import { useMeta, useTools, useMutate } from "../lib/queries.ts";
 import { cx, lsGet, lsSet } from "../lib/meta.ts";
-import { Code, CopyButton, Section } from "../components/ui.tsx";
+import { Code, CopyButton, Field, Section } from "../components/ui.tsx";
 import { toast } from "../lib/toast.ts";
 
 const CLIENTS = ["Claude Code", "Hermes", "Claude Desktop", "Cursor", "VS Code", "Codex CLI", "curl"] as const;
@@ -179,6 +179,7 @@ export function AgentsPage() {
             </div>
           </Section>
           <Backup />
+          <VestigoImport />
         </aside>
       </div>
     </div>
@@ -415,6 +416,37 @@ function Backup() {
           <FileJson size={12} /> Import merges and skips games you already have.
         </p>
       </div>
+    </Section>
+  );
+}
+
+function VestigoImport() {
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const imp = useMutate((body: { url: string; token: string }) => api<{ created: number; skipped: string[] }>("/api/import/vestigo", { method: "POST", json: body }), {
+    success: (r) => `Imported ${r.created} games${r.skipped.length ? `, skipped ${r.skipped.length} already here` : ""}`,
+    onSuccess: () => setToken(""),
+  });
+  return (
+    <Section title="Import from Vestigo">
+      <form onSubmit={(e) => (e.preventDefault(), imp.mutate({ url, token }))} className="space-y-3 rounded-xl border border-ridge bg-hull/60 p-4">
+        <p className="text-[12.5px] text-ash">
+          Bring over the games, statuses, ratings, notes and playtime from a{" "}
+          <a href="https://github.com/cmgfender/playtracker" target="_blank" rel="noreferrer" className="text-bone underline">
+            Vestigo
+          </a>{" "}
+          server. Games you already have are left as they are.
+        </p>
+        <Field label="Address">
+          <input value={url} onChange={(e) => setUrl(e.target.value)} required inputMode="url" placeholder="http://192.168.1.10:7720" className="field" />
+        </Field>
+        <Field label="API token" hint="Settings › TV, calendar & API tokens in Vestigo. Read-only is enough. It isn't saved. Leave it empty if Vestigo has no password.">
+          <input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" className="field" />
+        </Field>
+        <button type="submit" className="btn btn-sm" disabled={imp.isPending}>
+          <Download size={13} /> {imp.isPending ? "Importing…" : "Import games"}
+        </button>
+      </form>
     </Section>
   );
 }
