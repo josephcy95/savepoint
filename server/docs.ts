@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GameCreate, GamePatch, PeriodInput, TagPatch, Settings, NotesEdit, STATUSES } from "./schemas.ts";
+import { GameCreate, GamePatch, PeriodInput, TagPatch, Settings, NotesEdit, VestigoImport, STATUSES } from "./schemas.ts";
 import { FAMILIES, AVAILABILITY } from "./util.ts";
 import { INSTRUCTIONS, TOOLS } from "./mcp.ts";
 import { igdbEnabled, config } from "./config.ts";
@@ -33,6 +33,7 @@ export function openapi(baseUrl: string) {
         TagPatch: js(TagPatch),
         Settings: js(Settings),
         NotesEdit: js(NotesEdit),
+        VestigoImport: js(VestigoImport),
         Status: { type: "string", enum: STATUSES },
       },
     },
@@ -136,6 +137,9 @@ export function openapi(baseUrl: string) {
       "/api/export": { get: { summary: "Full JSON backup", responses: ok("Export") } },
       "/api/import": {
         post: { summary: "Import a backup. ?mode=merge (default, skips duplicates) or ?mode=replace (wipes first)", requestBody: json({ type: "object" }), responses: ok("{ created, skipped }") },
+      },
+      "/api/import/vestigo": {
+        post: { summary: "Import games, ratings, dates and playtime from a Vestigo server. Games already here are skipped", requestBody: json(ref("VestigoImport")), responses: ok("{ created, skipped }") },
       },
     },
   };

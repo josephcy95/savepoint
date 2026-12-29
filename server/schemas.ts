@@ -145,6 +145,12 @@ export const ListQuery = z.object({
 });
 export type ListQuery = z.infer<typeof ListQuery>;
 
+export const VestigoImport = z.object({
+  url: Str(2000).min(1).describe("Address of the Vestigo server, e.g. http://192.168.1.10:7720"),
+  token: Str(500).nullish().describe("Vestigo API token (read-only is enough). Not stored"),
+});
+export type VestigoImport = z.infer<typeof VestigoImport>;
+
 export const TagPatch = z.object({
   name: z.string().min(1).max(60).optional(),
   category: z.string().max(40).nullish(),

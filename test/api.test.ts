@@ -214,3 +214,94 @@ test("taste notes over MCP: edit_notes reads and writes", async () => {
   const miss = await rpc(3, "edit_notes", { find: "nope", replace: "" });
   assert.equal(miss.result.isError, true);
 });
+
+const vestigo = (t: any, details: Record<number, object>, games: object[], opts: { token?: string; app?: string } = {}) => {
+  const real = globalThis.fetch;
+  t.after(() => void (globalThis.fetch = real));
+  const calls: string[] = [];
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const url = new URL(String(u));
+    calls.push(url.pathname);
+    assert.equal(url.origin, "http://vestigo.lan:7720");
+    assert.equal(init?.redirect, "manual");
+    if (url.pathname === "/api/v1/health") return Response.json({ app: opts.app ?? "vestigo" });
+    if (opts.token && (init?.headers as any).Authorization !== `Bearer ${opts.token}`) return Response.json({ error: "Sign in" }, { status: 401 });
+    if (url.pathname === "/api/v1/games") return Response.json({ total: games.length, items: games });
+    return Response.json(details[Number(url.pathname.split("/").pop())]);
+  }) as typeof fetch;
+  return calls;
+};
+const vGame = (id: number, title: string, x: object = {}) => ({ id, title, status: "unset", rating: null, notes: null, favorite: false, played: true, minutes: 0, recent_minutes: 0, last_played_at: null, cover_url: null, ...x });
+const vEntry = (x: object) => ({ platform: "steam", platform_label: null, ext_id: "1", playtime_min: 0, excluded: false, kind: "synced", ...x });
+
+test("Vestigo import: maps status, rating, dates and hours, and skips what is here", async (t) => {
+  const { store, app } = setup();
+  store.create({ title: "Celeste", rating: 5 }, "you");
+  const june = Date.UTC(2024, 5, 10);
+  const calls = vestigo(
+    t,
+    {
+      1: { entries: [vEntry({ ext_id: "620", playtime_min: 930 }), vEntry({ platform: "xbox", playtime_min: 600, kind: "assumed" })], dates: { started: { on: "2023", clue: null }, beaten: { on: "2023-08-09", clue: null } }, meta: { igdb_id: 72, release_date: "2011-04-19", genres: ["Puzzle"], developers: ["Valve"], released_on: ["PC (Microsoft Windows)"] } },
+      2: { entries: [vEntry({ playtime_min: 60 })], dates: { started: { on: null, clue: { on: "2020-01-01", from: "first_play_estimated" } } }, meta: { igdb_id: 9 } },
+      3: { entries: [vEntry({ playtime_min: 300 }), vEntry({ platform: "psn", playtime_min: 120 }), vEntry({ playtime_min: 999, excluded: true })], meta: { igdb_id: 9 } },
+      4: { entries: [], meta: null },
+      5: { entries: [], meta: null },
+    },
+    [
+      vGame(1, "Portal 2", { status: "beaten", rating: 8, minutes: 1530, last_played_at: june, cover_url: "https://img.example/620.jpg", notes: "With Sam", favorite: true }),
+      vGame(2, "Doom (GOG)", { minutes: 60, last_played_at: june }),
+      vGame(3, "Doom", { minutes: 420, recent_minutes: 30, last_played_at: june }),
+      vGame(4, "Outer Wilds", { status: "backlog", played: false, cover_url: "/api/v1/covers/4" }),
+      vGame(5, "Celeste", { status: "completed" }),
+      vGame(6, "Never Opened", { played: false }),
+    ],
+    { token: "vg_1" },
+  );
+  const r = await app.request("/api/import/vestigo", json({ url: "http://vestigo.lan:7720/library", token: "vg_1" }));
+  assert.equal(r.status, 200);
+  const out = await r.json();
+  assert.equal(out.created, 3);
+  assert.equal(out.skipped.length, 2);
+  assert.ok(!calls.includes("/api/v1/games/6"));
+
+  const portal = store.resolve("Portal 2");
+  assert.equal(portal.status, "finished");
+  assert.equal(portal.rating, 4);
+  assert.equal(portal.favorite, true);
+  assert.equal(portal.notes, "With Sam");
+  assert.equal(portal.release_year, 2011);
+  assert.equal(portal.links.steam, "https://store.steampowered.com/app/620/");
+  assert.equal(portal.periods.length, 1);
+  const [p] = portal.periods;
+  assert.deepEqual([p.start_year, p.start_month, p.end_year, p.end_month, p.hours, p.platform, p.ongoing], [2023, null, 2023, 8, 15.5, "Steam", false]);
+
+  const doom = store.resolve("Doom");
+  assert.equal(doom.title, "Doom");
+  assert.equal(doom.status, "playing");
+  assert.deepEqual([doom.periods[0].hours, doom.periods[0].platform, doom.periods[0].ongoing, doom.periods[0].start_year], [7, null, true, null]);
+
+  const wilds = store.resolve("Outer Wilds");
+  assert.equal(wilds.status, "want_to_play");
+  assert.equal(wilds.cover_url, null);
+  assert.equal(wilds.periods.length, 0);
+  assert.equal(store.resolve("Celeste").rating, 5);
+
+  const again = await (await app.request("/api/import/vestigo", json({ url: "http://vestigo.lan:7720", token: "vg_1" }))).json();
+  assert.equal(again.created, 0);
+});
+
+test("Vestigo import: says what is wrong with the address or the token", async (t) => {
+  const { app } = setup();
+  const post = async (url: string, token?: string) => {
+    const r = await app.request("/api/import/vestigo", json({ url, token }));
+    return [r.status, (await r.json()).error];
+  };
+  assert.equal((await post("vestigo.lan"))[0], 400);
+  assert.equal((await post("file:///etc/passwd"))[0], 400);
+  vestigo(t, {}, [], { token: "vg_1" });
+  assert.match((await post("http://vestigo.lan:7720", "nope")).join(), /^400,.*token/);
+  vestigo(t, {}, [], { app: "other" });
+  assert.match((await post("http://vestigo.lan:7720")).join(), /^502,.*did not answer/);
+  globalThis.fetch = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+  assert.match((await post("http://vestigo.lan:7720")).join(), /^502,.*did not answer/);
+});

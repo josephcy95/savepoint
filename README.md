@@ -55,6 +55,10 @@ Open `http://<host>:8787`. The image is multi-arch (amd64, arm64).
 
 Everything lives in `/data`: `savepoint.db` and an uploaded `covers/` folder. Back up that folder, or use *Agents → Backup → Export JSON*.
 
+### Coming from Vestigo
+
+[Vestigo](https://github.com/cmgfender/playtracker) records playtime from Steam, Xbox, PlayStation, Nintendo and more. *Agents → Import from Vestigo* (or `POST /api/import/vestigo` with `{"url", "token"}`) brings over every game you played or gave a status: status, rating, favourite, notes, cover, and one chapter with the hours and the dates you set. Games already in Savepoint are left alone, so you can run it again to add new ones.
+
 ### Configuration
 
 All optional.

@@ -9,12 +9,13 @@ import crypto from "node:crypto";
 import { Store, type Actor } from "./store.ts";
 import { config, authEnabled, igdbEnabled } from "./config.ts";
 import { AppError } from "./util.ts";
-import { ListQuery, TagPatch } from "./schemas.ts";
+import { ListQuery, TagPatch, VestigoImport } from "./schemas.ts";
 import { buildMcp, toolCatalog, mcpContextChars } from "./mcp.ts";
 import { searchGames, getGame, withLookup, enrichGame, sourcesEnabled, LOOKUP_SOURCES, type LookupSource } from "./lookup.ts";
 import { MIME, coversDir, deleteLocalCover, saveCover, saveCoverFromUrl } from "./covers.ts";
 import { openapi, llmsTxt } from "./docs.ts";
 import { skillMd, skillIdleChars } from "./skill.ts";
+import { importVestigo } from "./vestigo.ts";
 
 const COOKIE = "savepoint_session";
 const VERSION = "1.0.0";
@@ -261,6 +262,7 @@ export function createApp(store: Store, dataDir = config.dataDir) {
     const mode = c.req.query("mode") === "replace" ? "replace" : "merge";
     return c.json(store.importAll(await body(c), mode, actorOf(c)));
   });
+  app.post("/api/import/vestigo", async (c) => c.json(await importVestigo(store, VestigoImport.parse(await body(c)), actorOf(c))));
   app.get("/api/lookup", async (c) => {
     const sources = (c.req.queries("source") ?? []).filter((x): x is LookupSource => (LOOKUP_SOURCES as readonly string[]).includes(x));
     return c.json(await searchGames(c.req.query("q") ?? "", { limit: Number(c.req.query("limit") ?? 8), sources }));
